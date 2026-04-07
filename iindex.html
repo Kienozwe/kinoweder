@@ -1,0 +1,1176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CyberWeather — ESP32 Live Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;500;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg0: #050a0f;
+    --bg1: #090f17;
+    --bg2: #0d1520;
+    --bg3: #111d2b;
+    --panel: rgba(13,21,32,0.92);
+    --border: rgba(0,220,180,0.12);
+    --border-hot: rgba(255,100,40,0.2);
+    --border-glow: rgba(0,220,180,0.45);
+    --cyan: #00ddb4;
+    --cyan2: #00ffd5;
+    --orange: #ff6428;
+    --orange2: #ffaa00;
+    --yellow: #f0c040;
+    --red: #ff3c5f;
+    --blue: #2af;
+    --green: #39ff88;
+    --dim: rgba(0,220,180,0.35);
+    --text: #c8e8e0;
+    --text-dim: rgba(180,210,205,0.45);
+    --mono: 'Share Tech Mono', monospace;
+    --head: 'Orbitron', sans-serif;
+    --body: 'Rajdhani', sans-serif;
+    --radius: 4px;
+    --glow-cyan: 0 0 20px rgba(0,220,180,0.3), 0 0 60px rgba(0,220,180,0.08);
+    --glow-orange: 0 0 20px rgba(255,100,40,0.3), 0 0 60px rgba(255,100,40,0.08);
+  }
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--bg0);
+    color:var(--text);
+    font-family:var(--body);
+    font-size:15px;
+    min-height:100vh;
+    overflow-x:hidden;
+  }
+
+  /* ── BACKGROUND GRID ── */
+  body::before{
+    content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+    background-image:
+      linear-gradient(rgba(0,220,180,0.03) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(0,220,180,0.03) 1px,transparent 1px);
+    background-size:40px 40px;
+  }
+  body::after{
+    content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:radial-gradient(ellipse 80% 60% at 50% 0%,rgba(0,120,100,0.08) 0%,transparent 70%);
+  }
+
+  /* ── TOPBAR ── */
+  #topbar{
+    position:sticky;top:0;z-index:100;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:0 28px;height:56px;
+    background:rgba(5,10,15,0.95);
+    border-bottom:1px solid var(--border);
+    backdrop-filter:blur(12px);
+  }
+  .logo{
+    display:flex;align-items:center;gap:14px;
+  }
+  .logo-icon{
+    width:32px;height:32px;border:1px solid var(--cyan);
+    border-radius:2px;display:flex;align-items:center;justify-content:center;
+    box-shadow:var(--glow-cyan);animation:pulse-icon 3s ease-in-out infinite;
+  }
+  @keyframes pulse-icon{
+    0%,100%{box-shadow:0 0 10px rgba(0,220,180,0.3);}
+    50%{box-shadow:0 0 25px rgba(0,220,180,0.6);}
+  }
+  .logo-icon svg{fill:var(--cyan);}
+  .logo-text{font-family:var(--head);font-size:15px;font-weight:700;letter-spacing:3px;color:var(--cyan);}
+  .logo-sub{font-family:var(--mono);font-size:10px;color:var(--text-dim);letter-spacing:2px;margin-top:2px;}
+
+  .topbar-center{display:flex;align-items:center;gap:24px;}
+  .nav-item{
+    font-family:var(--mono);font-size:10px;letter-spacing:2px;
+    color:var(--text-dim);cursor:pointer;transition:color .2s;
+    padding:4px 8px;border-bottom:1px solid transparent;
+  }
+  .nav-item:hover,.nav-item.active{color:var(--cyan);border-bottom-color:var(--cyan);}
+
+  .topbar-right{display:flex;align-items:center;gap:20px;}
+  #uptime{font-family:var(--mono);font-size:13px;color:var(--cyan2);letter-spacing:2px;}
+  .conn-badge{
+    display:flex;align-items:center;gap:6px;
+    font-family:var(--mono);font-size:10px;letter-spacing:2px;
+    padding:5px 12px;border:1px solid var(--cyan);border-radius:2px;
+    color:var(--cyan);background:rgba(0,220,180,0.06);
+  }
+  .conn-dot{
+    width:6px;height:6px;border-radius:50%;background:var(--green);
+    animation:blink 1.4s ease-in-out infinite;
+  }
+  @keyframes blink{0%,100%{opacity:1;}50%{opacity:.2;}}
+  .sync-btn{
+    font-family:var(--mono);font-size:10px;letter-spacing:2px;
+    padding:5px 14px;border:1px solid var(--border);border-radius:2px;
+    background:transparent;color:var(--text-dim);cursor:pointer;transition:all .2s;
+  }
+  .sync-btn:hover{border-color:var(--cyan);color:var(--cyan);}
+
+  /* ── LAYOUT ── */
+  #main{position:relative;z-index:1;padding:28px;max-width:1600px;margin:0 auto;}
+
+  /* ── SECTION HEADER ── */
+  .section-hdr{
+    display:flex;align-items:center;gap:14px;margin-bottom:20px;
+  }
+  .section-hdr h2{
+    font-family:var(--head);font-size:11px;font-weight:700;letter-spacing:4px;
+    color:var(--cyan);text-transform:uppercase;
+  }
+  .section-hdr::after{
+    content:'';flex:1;height:1px;
+    background:linear-gradient(90deg,var(--border-glow),transparent);
+  }
+  .section-tag{
+    font-family:var(--mono);font-size:9px;letter-spacing:2px;
+    color:var(--text-dim);padding:2px 8px;border:1px solid var(--border);
+    border-radius:2px;
+  }
+
+  /* ── GAUGE CARDS ROW ── */
+  .gauge-row{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:28px;
+  }
+  @media(max-width:900px){.gauge-row{grid-template-columns:1fr 1fr;}}
+  @media(max-width:560px){.gauge-row{grid-template-columns:1fr;}}
+
+  .gauge-card{
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:22px 24px;
+    position:relative;overflow:hidden;
+    transition:border-color .3s;
+  }
+  .gauge-card::before{
+    content:'';position:absolute;top:0;left:0;right:0;height:1px;
+    background:linear-gradient(90deg,transparent,var(--cyan),transparent);
+    opacity:.4;
+  }
+  .gauge-card.hot{border-color:var(--border-hot);}
+  .gauge-card.hot::before{background:linear-gradient(90deg,transparent,var(--orange),transparent);}
+  .gauge-card.hot::after{
+    content:'';position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse 60% 40% at 50% 0%,rgba(255,100,40,0.05),transparent);
+  }
+  .gauge-card::after{
+    content:'';position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse 60% 40% at 50% 0%,rgba(0,220,180,0.04),transparent);
+  }
+
+  .card-label{
+    font-family:var(--mono);font-size:9px;letter-spacing:3px;
+    color:var(--text-dim);display:flex;align-items:center;gap:8px;margin-bottom:16px;
+  }
+  .card-label svg{opacity:.6;}
+  .card-label span.badge{
+    margin-left:auto;font-size:8px;padding:2px 8px;
+    border:1px solid var(--border);border-radius:2px;
+    background:rgba(0,220,180,0.06);color:var(--cyan);letter-spacing:2px;
+  }
+  .card-label span.badge.hot{
+    border-color:var(--border-hot);background:rgba(255,100,40,0.06);color:var(--orange);
+  }
+
+  /* Ring gauges */
+  .ring-wrap{
+    display:flex;align-items:center;gap:24px;
+  }
+  .ring-svg-wrap{position:relative;width:120px;height:120px;flex-shrink:0;}
+  .ring-svg-wrap svg{width:120px;height:120px;transform:rotate(-90deg);}
+  .ring-track{fill:none;stroke:rgba(255,255,255,0.05);stroke-width:7;}
+  .ring-fill{fill:none;stroke-width:7;stroke-linecap:round;transition:stroke-dasharray 1s cubic-bezier(.4,0,.2,1);}
+  .ring-center{
+    position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+  }
+  .ring-val{
+    font-family:var(--head);font-size:24px;font-weight:700;
+    line-height:1;letter-spacing:1px;
+  }
+  .ring-unit{font-family:var(--mono);font-size:9px;color:var(--text-dim);letter-spacing:2px;margin-top:3px;}
+
+  .ring-stats{flex:1;display:flex;flex-direction:column;gap:10px;}
+  .rstat{display:flex;align-items:center;gap:10px;}
+  .rstat-label{font-family:var(--mono);font-size:9px;letter-spacing:1px;color:var(--text-dim);width:28px;}
+  .rstat-bar{flex:1;height:3px;background:rgba(255,255,255,0.05);border-radius:2px;overflow:hidden;}
+  .rstat-fill{height:100%;border-radius:2px;transition:width 1s;}
+  .rstat-val{font-family:var(--mono);font-size:10px;width:40px;text-align:right;}
+
+  .trend-row{
+    display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:12px;
+    border-top:1px solid var(--border);
+  }
+  .trend-label{font-family:var(--mono);font-size:9px;letter-spacing:2px;color:var(--text-dim);}
+  .trend-vals{display:flex;gap:10px;margin-left:auto;}
+  .trend-v{font-family:var(--mono);font-size:10px;padding:2px 6px;border-radius:2px;}
+  .tv-up{color:var(--orange);background:rgba(255,100,40,0.1);}
+  .tv-mid{color:var(--cyan);background:rgba(0,220,180,0.08);}
+  .tv-dn{color:var(--blue);background:rgba(34,170,255,0.08);}
+  .status-badge{
+    font-family:var(--mono);font-size:9px;letter-spacing:2px;
+    padding:3px 10px;border-radius:2px;border:1px solid;
+  }
+  .sb-warm{color:var(--orange);border-color:rgba(255,100,40,0.4);background:rgba(255,100,40,0.08);}
+  .sb-normal{color:var(--cyan);border-color:rgba(0,220,180,0.4);background:rgba(0,220,180,0.06);}
+  .sb-hot{color:var(--red);border-color:rgba(255,60,95,0.4);background:rgba(255,60,95,0.08);}
+
+  /* Overview card */
+  .overview-card{
+    background:var(--panel);border:1px solid var(--border);
+    border-radius:var(--radius);padding:22px 24px;position:relative;overflow:hidden;
+  }
+  .overview-card::before{
+    content:'';position:absolute;top:0;left:0;right:0;height:1px;
+    background:linear-gradient(90deg,transparent,var(--cyan),transparent);opacity:.4;
+  }
+  .ov-big{
+    font-family:var(--head);font-size:40px;font-weight:900;
+    color:var(--cyan);text-align:center;letter-spacing:2px;line-height:1;
+  }
+  .ov-sub{font-family:var(--mono);font-size:9px;letter-spacing:2px;color:var(--text-dim);text-align:center;margin-top:4px;}
+  .ov-divider{height:1px;background:var(--border);margin:16px 0;}
+  .ov-row{display:flex;justify-content:space-between;align-items:center;}
+  .ov-item label{font-family:var(--mono);font-size:9px;letter-spacing:2px;color:var(--text-dim);display:block;margin-bottom:3px;}
+  .ov-item span{font-family:var(--mono);font-size:12px;color:var(--text);}
+  .online-pill{
+    font-family:var(--mono);font-size:9px;letter-spacing:2px;
+    padding:3px 10px;background:rgba(57,255,136,0.1);border:1px solid rgba(57,255,136,0.4);
+    border-radius:2px;color:var(--green);
+  }
+
+  /* Alt metric cards (UV, Wind, Rain) */
+  .alt-card{
+    background:var(--panel);border:1px solid var(--border);
+    border-radius:var(--radius);padding:22px 24px;position:relative;overflow:hidden;
+    display:flex;flex-direction:column;
+  }
+  .alt-card::before{
+    content:'';position:absolute;top:0;left:0;right:0;height:1px;
+    background:linear-gradient(90deg,transparent,var(--yellow),transparent);opacity:.4;
+  }
+  .alt-card.wind::before{background:linear-gradient(90deg,transparent,var(--blue),transparent);}
+  .alt-card.rain::before{background:linear-gradient(90deg,transparent,var(--green),transparent);}
+
+  .alt-ring-wrap{display:flex;align-items:center;gap:20px;flex:1;}
+  .alt-ring{position:relative;width:100px;height:100px;flex-shrink:0;}
+  .alt-ring svg{width:100px;height:100px;transform:rotate(-90deg);}
+  .alt-ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;}
+  .alt-ring-val{font-family:var(--head);font-size:20px;font-weight:700;line-height:1;}
+  .alt-ring-unit{font-family:var(--mono);font-size:8px;color:var(--text-dim);letter-spacing:1px;}
+  .alt-info{flex:1;}
+  .alt-status{font-family:var(--body);font-weight:600;font-size:14px;margin-bottom:6px;}
+  .alt-desc{font-family:var(--mono);font-size:9px;letter-spacing:1px;color:var(--text-dim);}
+  .alt-bar-wrap{margin-top:12px;padding-top:12px;border-top:1px solid var(--border);}
+  .alt-bar-label{font-family:var(--mono);font-size:9px;color:var(--text-dim);margin-bottom:5px;letter-spacing:1px;}
+  .alt-bar{height:3px;background:rgba(255,255,255,0.05);border-radius:2px;overflow:hidden;}
+  .alt-bar-fill{height:100%;border-radius:2px;}
+
+  /* ── LIVE CHARTS ── */
+  .chart-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:28px;}
+  @media(max-width:700px){.chart-row{grid-template-columns:1fr;}}
+  .chart-card{
+    background:var(--panel);border:1px solid var(--border);
+    border-radius:var(--radius);padding:20px 22px;position:relative;overflow:hidden;
+  }
+  .chart-card::before{
+    content:'';position:absolute;top:0;left:0;right:0;height:1px;
+    background:linear-gradient(90deg,transparent,var(--orange),transparent);opacity:.5;
+  }
+  .chart-card.hum::before{background:linear-gradient(90deg,transparent,var(--cyan),transparent);}
+  .chart-hdr{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px;}
+  .chart-title{font-family:var(--head);font-size:11px;font-weight:700;letter-spacing:3px;color:var(--text);}
+  .chart-sub{font-family:var(--mono);font-size:9px;letter-spacing:2px;color:var(--text-dim);margin-top:3px;}
+  .chart-tabs{display:flex;gap:4px;}
+  .ctab{
+    font-family:var(--mono);font-size:9px;letter-spacing:1px;
+    padding:3px 10px;border:1px solid var(--border);border-radius:2px;
+    background:transparent;color:var(--text-dim);cursor:pointer;transition:all .15s;
+  }
+  .ctab.active,.ctab:hover{
+    background:rgba(0,220,180,0.1);border-color:var(--cyan);color:var(--cyan);
+  }
+  .chart-canvas-wrap{height:180px;position:relative;}
+
+  /* ── CORRELATION ── */
+  .corr-card{
+    background:var(--panel);border:1px solid var(--border);
+    border-radius:var(--radius);padding:20px 22px;margin-bottom:28px;position:relative;overflow:hidden;
+  }
+  .corr-card::before{
+    content:'';position:absolute;top:0;left:0;right:0;height:1px;
+    background:linear-gradient(90deg,transparent,var(--orange),transparent 50%,var(--cyan),transparent);
+    opacity:.5;
+  }
+  .corr-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;}
+  .corr-legend{display:flex;gap:16px;}
+  .cleg{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9px;letter-spacing:1px;color:var(--text-dim);}
+  .cleg-dot{width:8px;height:8px;border-radius:50%;}
+  .corr-canvas-wrap{height:220px;position:relative;}
+
+  /* ── LOGS TABLE ── */
+  .logs-card{
+    background:var(--panel);border:1px solid var(--border);
+    border-radius:var(--radius);padding:20px 22px;
+  }
+  .logs-hdr{
+    display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap;
+  }
+  .logs-hdr h3{font-family:var(--head);font-size:11px;font-weight:700;letter-spacing:3px;color:var(--cyan);}
+  .logs-search{
+    flex:1;min-width:160px;
+    font-family:var(--mono);font-size:11px;letter-spacing:1px;
+    background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:2px;
+    padding:6px 12px;color:var(--text);outline:none;transition:border-color .2s;
+  }
+  .logs-search::placeholder{color:var(--text-dim);}
+  .logs-search:focus{border-color:var(--dim);}
+  .export-btn{
+    font-family:var(--mono);font-size:10px;letter-spacing:2px;
+    padding:7px 18px;border:1px solid var(--cyan);border-radius:2px;
+    background:rgba(0,220,180,0.08);color:var(--cyan);cursor:pointer;
+    transition:all .2s;white-space:nowrap;
+  }
+  .export-btn:hover{background:rgba(0,220,180,0.18);box-shadow:var(--glow-cyan);}
+
+  .table-wrap{overflow-x:auto;}
+  table{width:100%;border-collapse:collapse;}
+  thead tr{border-bottom:1px solid var(--border);}
+  th{
+    font-family:var(--mono);font-size:9px;letter-spacing:3px;
+    color:var(--text-dim);text-align:left;padding:10px 14px;text-transform:uppercase;
+    white-space:nowrap;
+  }
+  tbody tr{
+    border-bottom:1px solid rgba(0,220,180,0.04);
+    transition:background .15s;
+  }
+  tbody tr:hover{background:rgba(0,220,180,0.03);}
+  tbody tr.new-row{animation:fadeRow .8s ease;}
+  @keyframes fadeRow{from{background:rgba(0,220,180,0.12);}to{background:transparent;}}
+  td{
+    font-family:var(--mono);font-size:11px;
+    color:var(--text);padding:10px 14px;white-space:nowrap;
+  }
+  td.col-temp{color:var(--orange);}
+  td.col-hum{color:var(--cyan);}
+  td.col-hi{color:var(--yellow);}
+  td.col-ts{color:var(--text-dim);font-size:10px;}
+
+  .pagination{
+    display:flex;align-items:center;gap:8px;margin-top:16px;justify-content:flex-end;
+  }
+  .pg-btn{
+    font-family:var(--mono);font-size:9px;letter-spacing:1px;
+    padding:5px 12px;border:1px solid var(--border);border-radius:2px;
+    background:transparent;color:var(--text-dim);cursor:pointer;transition:all .15s;
+  }
+  .pg-btn:hover:not(:disabled){border-color:var(--cyan);color:var(--cyan);}
+  .pg-btn:disabled{opacity:.3;cursor:default;}
+  .pg-info{font-family:var(--mono);font-size:9px;color:var(--text-dim);letter-spacing:1px;}
+
+  /* ── LOADING SKELETON ── */
+  .skeleton{
+    background:linear-gradient(90deg,rgba(0,220,180,0.04) 25%,rgba(0,220,180,0.08) 50%,rgba(0,220,180,0.04) 75%);
+    background-size:200% 100%;animation:shimmer 1.5s infinite;border-radius:2px;
+  }
+  @keyframes shimmer{from{background-position:200% 0;}to{background-position:-200% 0;}}
+
+  /* ── TOAST ── */
+  #toast{
+    position:fixed;bottom:24px;right:24px;z-index:999;
+    font-family:var(--mono);font-size:11px;letter-spacing:2px;
+    padding:12px 20px;border:1px solid var(--cyan);border-radius:2px;
+    background:rgba(5,10,15,0.96);color:var(--cyan);
+    transform:translateY(80px);opacity:0;transition:all .3s;
+    backdrop-filter:blur(8px);
+  }
+  #toast.show{transform:translateY(0);opacity:1;}
+  #toast.error{border-color:var(--red);color:var(--red);}
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar{width:4px;height:4px;}
+  ::-webkit-scrollbar-track{background:var(--bg1);}
+  ::-webkit-scrollbar-thumb{background:var(--border-glow);border-radius:2px;}
+
+  /* ── RESPONSIVE ── */
+  @media(max-width:700px){
+    #topbar{padding:0 16px;}
+    .topbar-center{display:none;}
+    #main{padding:16px;}
+    .logo-text{font-size:13px;}
+    .ov-big{font-size:30px;}
+  }
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<header id="topbar">
+  <div class="logo">
+    <div class="logo-icon">
+      <svg width="18" height="18" viewBox="0 0 24 24">
+        <path d="M12 2a10 10 0 1 0 0 20A10 10 0 0 0 12 2zm0 2c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm-4 13.5c0-2.2 2.7-4 6-4s6 1.8 6 4H8z"/>
+      </svg>
+    </div>
+    <div>
+      <div class="logo-text">CYBERWEATHER</div>
+      <div class="logo-sub">ESP32 · DHT11 · SECURE MONITOR</div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <span id="uptime">00:00:00</span>
+    <div class="conn-badge"><div class="conn-dot"></div><span id="conn-text">CONNECTED</span></div>
+    <button class="sync-btn" onclick="fetchData()">↻ SYNC</button>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ── SECTION 1: GAUGES ── -->
+  <div class="section-hdr">
+    <h2>Live Sensor Modules</h2>
+    <span class="section-tag">REAL-TIME</span>
+  </div>
+
+  <div class="gauge-row" style="grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr;">
+    <!-- Temperature -->
+    <div class="gauge-card hot" style="grid-column:span 2;">
+      <div class="card-label">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--orange)"><path d="M17 8C8 10 5.9 16.17 3.82 22H5.8l1-2.5A4.49 4.49 0 0 0 8 20c4 0 4-2 8-2s4 2 8 2v-2c-4 0-4-2-8-2-.34 0-.65.01-.96.02L17 8z"/></svg>
+        TEMPERATURE MODULE
+        <span class="badge hot" id="temp-status-badge">WARM</span>
+      </div>
+      <div class="ring-wrap">
+        <div class="ring-svg-wrap">
+          <svg viewBox="0 0 120 120">
+            <circle class="ring-track" cx="60" cy="60" r="50"/>
+            <circle class="ring-fill" cx="60" cy="60" r="50" id="temp-ring"
+              stroke="var(--orange)" stroke-dasharray="0 314" stroke-dashoffset="0"/>
+          </svg>
+          <div class="ring-center">
+            <span class="ring-val" style="color:var(--orange)" id="temp-val">--.-</span>
+            <span class="ring-unit">°C</span>
+          </div>
+        </div>
+        <div class="ring-stats">
+          <div class="rstat">
+            <span class="rstat-label" style="color:var(--orange)">MAX</span>
+            <div class="rstat-bar"><div class="rstat-fill" id="tmax-bar" style="background:var(--red);width:0%"></div></div>
+            <span class="rstat-val" style="color:var(--orange)" id="tmax-val">--</span>
+          </div>
+          <div class="rstat">
+            <span class="rstat-label" style="color:var(--yellow)">CUR</span>
+            <div class="rstat-bar"><div class="rstat-fill" id="tcur-bar" style="background:var(--orange);width:0%"></div></div>
+            <span class="rstat-val" style="color:var(--yellow)" id="tcur-val">--</span>
+          </div>
+          <div class="rstat">
+            <span class="rstat-label" style="color:var(--blue)">MIN</span>
+            <div class="rstat-bar"><div class="rstat-fill" id="tmin-bar" style="background:var(--blue);width:0%"></div></div>
+            <span class="rstat-val" style="color:var(--blue)" id="tmin-val">--</span>
+          </div>
+          <div class="trend-row">
+            <span class="trend-label">LIVE STREAM</span>
+            <div class="trend-vals" id="t-trend">
+              <span class="trend-v tv-up">--</span>
+              <span class="trend-v tv-mid">--</span>
+              <span class="trend-v tv-dn">--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Humidity -->
+    <div class="gauge-card" style="grid-column:span 2;">
+      <div class="card-label">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--cyan)"><path d="M12 2c-5.33 4.55-8 8.48-8 11.8 0 4.98 3.8 8.2 8 8.2s8-3.22 8-8.2c0-3.32-2.67-7.25-8-11.8z"/></svg>
+        HUMIDITY MODULE
+        <span class="badge" id="hum-status-badge">NORMAL</span>
+      </div>
+      <div class="ring-wrap">
+        <div class="ring-svg-wrap">
+          <svg viewBox="0 0 120 120">
+            <circle class="ring-track" cx="60" cy="60" r="50"/>
+            <circle class="ring-fill" cx="60" cy="60" r="50" id="hum-ring"
+              stroke="var(--cyan)" stroke-dasharray="0 314" stroke-dashoffset="0"/>
+          </svg>
+          <div class="ring-center">
+            <span class="ring-val" style="color:var(--cyan)" id="hum-val">--.-</span>
+            <span class="ring-unit">%</span>
+          </div>
+        </div>
+        <div class="ring-stats">
+          <div class="rstat">
+            <span class="rstat-label" style="color:var(--cyan2)">MAX</span>
+            <div class="rstat-bar"><div class="rstat-fill" id="hmax-bar" style="background:var(--cyan2);width:0%"></div></div>
+            <span class="rstat-val" style="color:var(--cyan2)" id="hmax-val">--</span>
+          </div>
+          <div class="rstat">
+            <span class="rstat-label" style="color:var(--cyan)">CUR</span>
+            <div class="rstat-bar"><div class="rstat-fill" id="hcur-bar" style="background:var(--cyan);width:0%"></div></div>
+            <span class="rstat-val" style="color:var(--cyan)" id="hcur-val">--</span>
+          </div>
+          <div class="rstat">
+            <span class="rstat-label" style="color:var(--blue)">MIN</span>
+            <div class="rstat-bar"><div class="rstat-fill" id="hmin-bar" style="background:var(--blue);width:0%"></div></div>
+            <span class="rstat-val" style="color:var(--blue)" id="hmin-val">--</span>
+          </div>
+          <div class="trend-row">
+            <span class="trend-label">SENSOR</span>
+            <div class="trend-vals" id="h-trend">
+              <span class="trend-v tv-up">--</span>
+              <span class="trend-v tv-mid">--</span>
+              <span class="trend-v tv-dn">--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Overview -->
+    <div class="gauge-card overview-card" style="grid-column:span 2;">
+      <div class="card-label">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--cyan)"><path d="M3 3h18v18H3V3zm2 2v14h14V5H5zm2 2h10v2H7V7zm0 4h10v2H7v-2zm0 4h7v2H7v-2z"/></svg>
+        READINGS OVERVIEW
+      </div>
+      <div class="ov-big" id="ov-count">--</div>
+      <div class="ov-sub">TOTAL READINGS</div>
+      <div class="ov-divider"></div>
+      <div class="ov-row" style="margin-bottom:10px;">
+        <div class="ov-item"><label>HEAT INDEX</label><span style="color:var(--orange);font-size:18px;" id="ov-hi">-- °C</span></div>
+        <div class="ov-item" style="text-align:right;"><label>INTERVAL</label><span id="ov-interval">10s</span></div>
+      </div>
+      <div class="ov-row">
+        <div class="ov-item"><label>DEVICE</label><span class="online-pill">ONLINE</span></div>
+        <div class="ov-item" style="text-align:right;"><label>LAST SYNC</label><span id="ov-sync" style="color:var(--text-dim);font-size:10px;">--</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ALT METRICS ROW ── -->
+  <div class="gauge-row" style="margin-bottom:28px;">
+    <!-- UV -->
+    <div class="alt-card" style="grid-column:span 1;">
+      <div class="card-label">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--yellow)"><circle cx="12" cy="12" r="5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+        UV INDEX
+      </div>
+      <div class="alt-ring-wrap">
+        <div class="alt-ring">
+          <svg viewBox="0 0 100 100">
+            <circle class="ring-track" cx="50" cy="50" r="40" stroke-width="6"/>
+            <circle class="ring-fill" cx="50" cy="50" r="40" stroke="var(--yellow)" stroke-width="6" id="uv-ring" stroke-dasharray="0 251"/>
+          </svg>
+          <div class="alt-ring-center">
+            <span class="alt-ring-val" style="color:var(--yellow)" id="uv-val">--</span>
+            <span class="alt-ring-unit">INDEX</span>
+          </div>
+        </div>
+        <div class="alt-info">
+          <div class="alt-status" style="color:var(--yellow)" id="uv-status">Low — normal drying</div>
+          <div class="alt-desc" id="uv-desc">UV accelerates evaporation</div>
+        </div>
+      </div>
+      <div class="alt-bar-wrap">
+        <div class="alt-bar-label">UV / 11 SCALE</div>
+        <div class="alt-bar"><div class="alt-bar-fill" id="uv-bar" style="background:var(--yellow);width:0%"></div></div>
+      </div>
+    </div>
+
+    <!-- Wind -->
+    <div class="alt-card wind" style="grid-column:span 1;">
+      <div class="card-label">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--blue)"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/></svg>
+        WIND SPEED
+      </div>
+      <div class="alt-ring-wrap">
+        <div class="alt-ring">
+          <svg viewBox="0 0 100 100">
+            <circle class="ring-track" cx="50" cy="50" r="40" stroke-width="6"/>
+            <circle class="ring-fill" cx="50" cy="50" r="40" stroke="var(--blue)" stroke-width="6" id="wind-ring" stroke-dasharray="0 251"/>
+          </svg>
+          <div class="alt-ring-center">
+            <span class="alt-ring-val" style="color:var(--blue)" id="wind-val">--</span>
+            <span class="alt-ring-unit">km/h</span>
+          </div>
+        </div>
+        <div class="alt-info">
+          <div class="alt-status" style="color:var(--blue)" id="wind-status">Calm</div>
+          <div class="alt-desc" id="wind-desc">Wind reduces drying time</div>
+        </div>
+      </div>
+      <div class="alt-bar-wrap">
+        <div class="alt-bar-label">SPEED / 120 KM/H</div>
+        <div class="alt-bar"><div class="alt-bar-fill" id="wind-bar" style="background:var(--blue);width:0%"></div></div>
+      </div>
+    </div>
+
+    <!-- Rain -->
+    <div class="alt-card rain" style="grid-column:span 1;">
+      <div class="card-label">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--green)"><path d="M20 17.58A5 5 0 0 0 18 8h-1.26A8 8 0 1 0 4 16.25M8 19v1M8 23v1M12 21v1M12 17v1M16 19v1M16 23v1"/></svg>
+        RAIN FORECAST
+      </div>
+      <div class="alt-ring-wrap">
+        <div class="alt-ring">
+          <svg viewBox="0 0 100 100">
+            <circle class="ring-track" cx="50" cy="50" r="40" stroke-width="6"/>
+            <circle class="ring-fill" cx="50" cy="50" r="40" stroke="var(--green)" stroke-width="6" id="rain-ring" stroke-dasharray="0 251"/>
+          </svg>
+          <div class="alt-ring-center">
+            <span class="alt-ring-val" style="color:var(--green)" id="rain-val">--</span>
+            <span class="alt-ring-unit">%</span>
+          </div>
+        </div>
+        <div class="alt-info">
+          <div class="alt-status" style="color:var(--green)" id="rain-status">No rain expected</div>
+          <div class="alt-desc" id="rain-desc">Safe to hang clothes</div>
+        </div>
+      </div>
+      <div class="alt-bar-wrap">
+        <div class="alt-bar-label">PROBABILITY</div>
+        <div class="alt-bar"><div class="alt-bar-fill" id="rain-bar" style="background:var(--green);width:0%"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── SECTION 2: LIVE CHARTS ── -->
+  <div class="section-hdr" id="live-section">
+    <h2>Live Sensor Feed</h2>
+    <span class="section-tag">DHT11</span>
+  </div>
+
+  <div class="chart-row" style="margin-bottom:28px;">
+    <div class="chart-card">
+      <div class="chart-hdr">
+        <div>
+          <div class="chart-title">TEMPERATURE</div>
+          <div class="chart-sub">LIVE · DHT11 SENSOR FEED</div>
+        </div>
+        <div class="chart-tabs">
+          <button class="ctab active" onclick="setWindow('temp',30,this)">30</button>
+          <button class="ctab" onclick="setWindow('temp',60,this)">60</button>
+          <button class="ctab" onclick="setWindow('temp',100,this)">100</button>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap"><canvas id="tempChart"></canvas></div>
+    </div>
+    <div class="chart-card hum">
+      <div class="chart-hdr">
+        <div>
+          <div class="chart-title">HUMIDITY</div>
+          <div class="chart-sub">RELATIVE % · SENSOR STREAM</div>
+        </div>
+        <div class="chart-tabs">
+          <button class="ctab active" onclick="setWindow('hum',30,this)">30</button>
+          <button class="ctab" onclick="setWindow('hum',60,this)">60</button>
+          <button class="ctab" onclick="setWindow('hum',100,this)">100</button>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap"><canvas id="humChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- ── SECTION 3: CORRELATION ── -->
+  <div class="section-hdr" id="corr-section">
+    <h2>Temperature & Humidity Correlation</h2>
+    <span class="section-tag">DUAL-AXIS OVERLAY</span>
+  </div>
+
+  <div class="corr-card" style="margin-bottom:28px;">
+    <div class="corr-hdr">
+      <div>
+        <div style="font-family:var(--head);font-size:11px;font-weight:700;letter-spacing:3px;color:var(--text);">CORRELATION ANALYSIS</div>
+        <div style="font-family:var(--mono);font-size:9px;letter-spacing:2px;color:var(--text-dim);margin-top:3px;">Dual-axis overlay</div>
+      </div>
+      <div class="corr-legend">
+        <div class="cleg"><div class="cleg-dot" style="background:var(--orange)"></div>Temp</div>
+        <div class="cleg"><div class="cleg-dot" style="background:var(--cyan)"></div>Humidity</div>
+      </div>
+    </div>
+    <div class="corr-canvas-wrap"><canvas id="corrChart"></canvas></div>
+  </div>
+
+  <!-- ── SECTION 4: LOGS ── -->
+  <div class="section-hdr" id="logs-section">
+    <h2>Sensor Logs & History</h2>
+    <span class="section-tag">HISTORICAL</span>
+  </div>
+
+  <div class="logs-card">
+    <div class="logs-hdr">
+      <h3>RECENT READINGS</h3>
+      <input class="logs-search" type="text" placeholder="Search by date, temperature..." id="search-input" oninput="filterTable()"/>
+      <button class="export-btn" onclick="exportCSV()">⬇ EXPORT CSV</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>TIMESTAMP</th>
+            <th>TEMPERATURE (°C)</th>
+            <th>HUMIDITY (%)</th>
+            <th>HEAT INDEX</th>
+            <th>UV INDEX</th>
+            <th>WIND (km/h)</th>
+            <th>RAIN (%)</th>
+            <th>STATUS</th>
+          </tr>
+        </thead>
+        <tbody id="log-tbody"></tbody>
+      </table>
+    </div>
+    <div class="pagination">
+      <button class="pg-btn" id="pg-prev" onclick="changePage(-1)" disabled>← PREV</button>
+      <span class="pg-info" id="pg-info">Page 1 of 1</span>
+      <button class="pg-btn" id="pg-next" onclick="changePage(1)" disabled>NEXT →</button>
+    </div>
+  </div>
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+// ─── CONFIG ───────────────────────────────────────────────
+const SUPABASE_URL = 'https://dlraeoxekddziftmyxqd.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRscmFlb3hla2RkemlmdG15eHFkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU0ODY1NzMsImV4cCI6MjA5MTA2MjU3M30.JFyYtt-e19V6FKD0gWEoOQxBuxDw3CtdU6MwoGImX84';
+const TABLE = 'sensor_readings';          // ← change if your table name differs
+const FETCH_INTERVAL_MS = 5000;       // poll every 5 s
+const MAX_CHART_POINTS  = 100;
+
+// ─── STATE ────────────────────────────────────────────────
+let allReadings = [];
+let filteredReadings = [];
+let page = 1;
+const PAGE_SIZE = 20;
+let tempWindow = 30, humWindow = 30;
+let tempChart, humChart, corrChart;
+let startTime = Date.now();
+let uptimeInterval;
+
+// Simulated weather metrics (since DHT11 only provides T/H)
+let simUV   = 0.0, simWind = 3, simRain = 10;
+
+// ─── INIT ─────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  initCharts();
+  fetchData();
+  setInterval(fetchData, FETCH_INTERVAL_MS);
+  uptimeInterval = setInterval(updateUptime, 1000);
+  updateUptime();
+  simulateWeather();
+  setInterval(simulateWeather, 15000);
+});
+
+function scrollToSection(id){
+  document.getElementById(id)?.scrollIntoView({behavior:'smooth'});
+}
+
+// ─── UPTIME ───────────────────────────────────────────────
+function updateUptime(){
+  const s = Math.floor((Date.now() - startTime)/1000);
+  const h = String(Math.floor(s/3600)).padStart(2,'0');
+  const m = String(Math.floor((s%3600)/60)).padStart(2,'0');
+  const sc= String(s%60).padStart(2,'0');
+  document.getElementById('uptime').textContent = `${h}:${m}:${sc}`;
+}
+
+// ─── TOAST ────────────────────────────────────────────────
+function toast(msg, isError=false){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = isError ? 'error show' : 'show';
+  setTimeout(() => t.className = '', 2500);
+}
+
+// ─── FETCH DATA ───────────────────────────────────────────
+async function fetchData(){
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/${TABLE}?select=*&order=created_at.desc&limit=500`,
+      { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
+    );
+    if(!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+
+    const prev = allReadings.length;
+    allReadings = data.reverse(); // oldest first for charts
+    const isNew = allReadings.length > prev;
+
+    updateGauges(allReadings);
+    updateCharts(allReadings);
+    filterTable();
+    document.getElementById('ov-sync').textContent = new Date().toLocaleTimeString();
+    if(isNew && prev > 0) toast('↑ NEW DATA RECEIVED');
+  } catch(e) {
+    document.getElementById('conn-text').textContent = 'OFFLINE';
+    toast('Connection error — retrying…', true);
+    console.error(e);
+  }
+}
+
+// ─── GAUGES ───────────────────────────────────────────────
+function heatIndex(t, h){
+  // Steadman simplified formula
+  if(t < 27) return t;
+  const hi = -8.78469475556
+    + 1.61139411*t + 2.33854883889*h
+    - 0.14611605*t*h - 0.012308094*t*t
+    - 0.0164248277778*h*h
+    + 0.002211732*t*t*h + 0.00072546*t*h*h
+    - 0.000003582*t*t*h*h;
+  return hi;
+}
+
+function tempStatus(t){
+  if(t>=35) return ['HOT','sb-hot'];
+  if(t>=30) return ['WARM','sb-warm'];
+  return ['NORMAL','sb-normal'];
+}
+function humStatus(h){
+  if(h>80) return ['HIGH','sb-hot'];
+  if(h<30) return ['DRY','sb-warm'];
+  return ['NORMAL','sb-normal'];
+}
+
+function setRing(id, pct){
+  const circ = 314; // 2π × 50
+  const el = document.getElementById(id);
+  if(el) el.setAttribute('stroke-dasharray', `${(pct/100)*circ} ${circ}`);
+}
+function setAltRing(id, pct){
+  const circ = 251; // 2π × 40
+  const el = document.getElementById(id);
+  if(el) el.setAttribute('stroke-dasharray', `${(pct/100)*circ} ${circ}`);
+}
+
+function updateGauges(data){
+  if(!data.length) return;
+  const latest = data[data.length-1];
+  const t = parseFloat(latest.temperature);
+  const h = parseFloat(latest.humidity);
+  const hi = heatIndex(t, h);
+
+  // Temperature ring (0–50 scale)
+  const tPct = Math.min(100, Math.max(0, (t/50)*100));
+  document.getElementById('temp-val').textContent = t.toFixed(1);
+  setRing('temp-ring', tPct);
+
+  const [ts, tsc] = tempStatus(t);
+  const tbadge = document.getElementById('temp-status-badge');
+  tbadge.textContent = ts; tbadge.className = `badge hot`;
+
+  // Humidity ring
+  document.getElementById('hum-val').textContent = h.toFixed(1);
+  setRing('hum-ring', h);
+  const [hs, hsc] = humStatus(h);
+  const hbadge = document.getElementById('hum-status-badge');
+  hbadge.textContent = hs; hbadge.className = `badge`;
+
+  // Stats min/max
+  const temps = data.map(d=>parseFloat(d.temperature));
+  const hums  = data.map(d=>parseFloat(d.humidity));
+  const tMax=Math.max(...temps), tMin=Math.min(...temps);
+  const hMax=Math.max(...hums),  hMin=Math.min(...hums);
+
+  setText('tmax-val',`${tMax.toFixed(1)}°`);
+  setText('tcur-val',`${t.toFixed(1)}°`);
+  setText('tmin-val',`${tMin.toFixed(1)}°`);
+  document.getElementById('tmax-bar').style.width = `${(tMax/50)*100}%`;
+  document.getElementById('tcur-bar').style.width = `${(t/50)*100}%`;
+  document.getElementById('tmin-bar').style.width = `${(tMin/50)*100}%`;
+
+  setText('hmax-val',`${hMax.toFixed(0)}%`);
+  setText('hcur-val',`${h.toFixed(0)}%`);
+  setText('hmin-val',`${hMin.toFixed(0)}%`);
+  document.getElementById('hmax-bar').style.width = `${hMax}%`;
+  document.getElementById('hcur-bar').style.width = `${h}%`;
+  document.getElementById('hmin-bar').style.width = `${hMin}%`;
+
+  // Trend last 3
+  const last3t = data.slice(-3).map(d=>parseFloat(d.temperature));
+  const last3h = data.slice(-3).map(d=>parseFloat(d.humidity));
+  updateTrend('t-trend', last3t, '°');
+  updateTrend('h-trend', last3h, '%');
+
+  // Overview
+  setText('ov-count', data.length);
+  setText('ov-hi', `${hi.toFixed(1)} °C`);
+}
+
+function updateTrend(elId, vals, unit){
+  const el = document.getElementById(elId);
+  if(!el || vals.length < 3) return;
+  const spans = el.querySelectorAll('.trend-v');
+  const classes = ['tv-up','tv-mid','tv-dn'];
+  vals.forEach((v,i)=>{ spans[i].textContent = `${v.toFixed(1)}${unit}`; });
+}
+
+function setText(id, val){
+  const el = document.getElementById(id);
+  if(el) el.textContent = val;
+}
+
+// ─── CHARTS ───────────────────────────────────────────────
+const chartDefaults = {
+  responsive:true, maintainAspectRatio:false,
+  animation:{duration:400},
+  plugins:{legend:{display:false},tooltip:{
+    backgroundColor:'rgba(5,10,15,0.95)',
+    titleFont:{family:'Share Tech Mono',size:10},
+    bodyFont:{family:'Share Tech Mono',size:11},
+    borderColor:'rgba(0,220,180,0.3)',borderWidth:1,
+    callbacks:{title:([i])=>i.label}
+  }},
+  scales:{
+    x:{
+      ticks:{color:'rgba(180,210,205,0.4)',font:{family:'Share Tech Mono',size:9},maxTicksLimit:6,maxRotation:0},
+      grid:{color:'rgba(0,220,180,0.04)'},border:{color:'transparent'}
+    },
+    y:{
+      ticks:{color:'rgba(180,210,205,0.4)',font:{family:'Share Tech Mono',size:9}},
+      grid:{color:'rgba(0,220,180,0.04)'},border:{color:'transparent'}
+    }
+  }
+};
+
+function fmtTime(ts){
+  const d = new Date(ts);
+  return d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+
+function initCharts(){
+  const tCtx = document.getElementById('tempChart').getContext('2d');
+  const tGrad = tCtx.createLinearGradient(0,0,0,180);
+  tGrad.addColorStop(0,'rgba(255,100,40,0.3)');
+  tGrad.addColorStop(1,'rgba(255,100,40,0)');
+
+  tempChart = new Chart(tCtx, {
+    type:'line',
+    data:{labels:[],datasets:[{
+      data:[], borderColor:'#ff6428', backgroundColor:tGrad,
+      borderWidth:1.5, fill:true, tension:.4, pointRadius:0, pointHoverRadius:4,
+      pointHoverBackgroundColor:'#ff6428'
+    }]},
+    options:{...chartDefaults, scales:{...chartDefaults.scales,
+      y:{...chartDefaults.scales.y, suggestedMin:20, suggestedMax:40,
+        ticks:{...chartDefaults.scales.y.ticks, callback:v=>`${v}°`}
+      }
+    }}
+  });
+
+  const hCtx = document.getElementById('humChart').getContext('2d');
+  const hGrad = hCtx.createLinearGradient(0,0,0,180);
+  hGrad.addColorStop(0,'rgba(0,220,180,0.25)');
+  hGrad.addColorStop(1,'rgba(0,220,180,0)');
+
+  humChart = new Chart(hCtx, {
+    type:'line',
+    data:{labels:[],datasets:[{
+      data:[], borderColor:'#00ddb4', backgroundColor:hGrad,
+      borderWidth:1.5, fill:true, tension:.4, pointRadius:0, pointHoverRadius:4,
+      pointHoverBackgroundColor:'#00ddb4'
+    }]},
+    options:{...chartDefaults, scales:{...chartDefaults.scales,
+      y:{...chartDefaults.scales.y, suggestedMin:0, suggestedMax:100,
+        ticks:{...chartDefaults.scales.y.ticks, callback:v=>`${v}%`}
+      }
+    }}
+  });
+
+  const cCtx = document.getElementById('corrChart').getContext('2d');
+  corrChart = new Chart(cCtx, {
+    type:'line',
+    data:{labels:[],datasets:[
+      { label:'Temperature', data:[], borderColor:'#ff6428',
+        borderWidth:1.5, fill:false, tension:.4, pointRadius:0,
+        yAxisID:'yTemp' },
+      { label:'Humidity', data:[], borderColor:'#00ddb4',
+        borderWidth:1.5, fill:false, tension:.4, pointRadius:0, borderDash:[4,2],
+        yAxisID:'yHum' }
+    ]},
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:{duration:400},
+      plugins:{legend:{display:false},tooltip:{
+        backgroundColor:'rgba(5,10,15,0.95)',
+        titleFont:{family:'Share Tech Mono',size:10},
+        bodyFont:{family:'Share Tech Mono',size:11},
+        borderColor:'rgba(0,220,180,0.3)',borderWidth:1
+      }},
+      scales:{
+        x:{
+          ticks:{color:'rgba(180,210,205,0.4)',font:{family:'Share Tech Mono',size:9},maxTicksLimit:8,maxRotation:0},
+          grid:{color:'rgba(0,220,180,0.04)'},border:{color:'transparent'}
+        },
+        yTemp:{
+          position:'left', ticks:{color:'rgba(255,100,40,0.7)',font:{family:'Share Tech Mono',size:9},callback:v=>`${v}°`},
+          grid:{color:'rgba(255,100,40,0.04)'},border:{color:'transparent'},
+          suggestedMin:20, suggestedMax:40
+        },
+        yHum:{
+          position:'right', ticks:{color:'rgba(0,220,180,0.7)',font:{family:'Share Tech Mono',size:9},callback:v=>`${v}%`},
+          grid:{display:false},border:{color:'transparent'},
+          suggestedMin:0, suggestedMax:100
+        }
+      }
+    }
+  });
+}
+
+function updateCharts(data){
+  if(!data.length) return;
+  const tSlice = data.slice(-tempWindow);
+  const hSlice = data.slice(-humWindow);
+  const cSlice = data.slice(-MAX_CHART_POINTS);
+
+  const tLabels = tSlice.map(d=>fmtTime(d.created_at));
+  const tVals   = tSlice.map(d=>parseFloat(d.temperature));
+  tempChart.data.labels = tLabels;
+  tempChart.data.datasets[0].data = tVals;
+  tempChart.update('none');
+
+  const hLabels = hSlice.map(d=>fmtTime(d.created_at));
+  const hVals   = hSlice.map(d=>parseFloat(d.humidity));
+  humChart.data.labels = hLabels;
+  humChart.data.datasets[0].data = hVals;
+  humChart.update('none');
+
+  corrChart.data.labels = cSlice.map(d=>fmtTime(d.created_at));
+  corrChart.data.datasets[0].data = cSlice.map(d=>parseFloat(d.temperature));
+  corrChart.data.datasets[1].data = cSlice.map(d=>parseFloat(d.humidity));
+  corrChart.update('none');
+}
+
+function setWindow(type, n, btn){
+  const parent = btn.closest('.chart-tabs');
+  parent.querySelectorAll('.ctab').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  if(type==='temp') tempWindow = n;
+  else humWindow = n;
+  updateCharts(allReadings);
+}
+
+// ─── TABLE ────────────────────────────────────────────────
+function filterTable(){
+  const q = document.getElementById('search-input').value.toLowerCase();
+  const reversed = [...allReadings].reverse(); // newest first
+  filteredReadings = q
+    ? reversed.filter(r =>
+        fmtDate(r.created_at).toLowerCase().includes(q) ||
+        String(r.temperature).includes(q) ||
+        String(r.humidity).includes(q)
+      )
+    : reversed;
+  page = 1;
+  renderTable();
+}
+
+function fmtDate(ts){
+  return new Date(ts).toLocaleString('en-US',{
+    month:'numeric',day:'numeric',year:'numeric',
+    hour:'2-digit',minute:'2-digit',second:'2-digit'
+  });
+}
+
+function renderTable(){
+  const tbody = document.getElementById('log-tbody');
+  const total = filteredReadings.length;
+  const totalPages = Math.max(1, Math.ceil(total/PAGE_SIZE));
+  const slice = filteredReadings.slice((page-1)*PAGE_SIZE, page*PAGE_SIZE);
+
+  tbody.innerHTML = slice.map((r,i) => {
+    const idx = total - (page-1)*PAGE_SIZE - i;
+    const t = parseFloat(r.temperature);
+    const h = parseFloat(r.humidity);
+    const hi= heatIndex(t,h);
+    const [ts,tsc] = tempStatus(t);
+    const [hs,hsc] = humStatus(h);
+    return `<tr${i===0&&page===1?' class="new-row"':''}>
+      <td>${idx}</td>
+      <td class="col-ts">${fmtDate(r.created_at)}</td>
+      <td class="col-temp">${t.toFixed(1)} °C</td>
+      <td class="col-hum">${h.toFixed(1)} %</td>
+      <td class="col-hi">${hi.toFixed(1)} °C</td>
+      <td>${simUV.toFixed(1)}</td>
+      <td>${simWind} km/h</td>
+      <td>${simRain}%</td>
+      <td><span class="status-badge ${tsc}">${ts}</span> <span class="status-badge ${hsc}">${hs}</span></td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('pg-info').textContent = `Page ${page} of ${totalPages}`;
+  document.getElementById('pg-prev').disabled = page <= 1;
+  document.getElementById('pg-next').disabled = page >= totalPages;
+}
+
+function changePage(dir){
+  page += dir;
+  renderTable();
+}
+
+// ─── EXPORT CSV ───────────────────────────────────────────
+function exportCSV(){
+  if(!allReadings.length){ toast('No data to export', true); return; }
+  const header = 'Date & Time,Temperature (°C),Humidity (%),Heat Index (°C),UV Index,Wind (km/h),Rain (%)\n';
+  const rows = [...allReadings].reverse().map(r=>{
+    const t=parseFloat(r.temperature), h=parseFloat(r.humidity);
+    return `${fmtDate(r.created_at)},${t.toFixed(2)},${h.toFixed(2)},${heatIndex(t,h).toFixed(2)},${simUV.toFixed(1)},${simWind},${simRain}`;
+  });
+  const blob = new Blob([header+rows.join('\n')], {type:'text/csv'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `cyberweather_${Date.now()}.csv`;
+  a.click();
+  toast('CSV exported successfully');
+}
+
+// ─── SIMULATED WEATHER (UV / Wind / Rain) ────────────────
+// DHT11 only gives T/H; these are simulated / can be replaced with real API
+function simulateWeather(){
+  simUV   = +(Math.random() * 2).toFixed(1);
+  simWind = Math.floor(Math.random() * 12 + 1);
+  simRain = Math.floor(Math.random() * 25);
+
+  // UV
+  const uvPct = (simUV / 11) * 100;
+  setText('uv-val', simUV.toFixed(1));
+  setAltRing('uv-ring', uvPct);
+  document.getElementById('uv-bar').style.width = `${uvPct}%`;
+  const uvLabels = [
+    [3,'Low — normal drying','UV accelerates evaporation'],
+    [6,'Moderate — caution','Use sun protection outdoors'],
+    [8,'High — limit exposure','Stay shaded during peak hours'],
+    [11,'Very High — danger','Minimize time outdoors']
+  ];
+  const [,us,ud] = uvLabels.find(([max])=>simUV<=max) || uvLabels[3];
+  setText('uv-status', us); setText('uv-desc', ud);
+
+  // Wind
+  const windPct = (simWind / 120) * 100;
+  setText('wind-val', simWind);
+  setAltRing('wind-ring', windPct);
+  document.getElementById('wind-bar').style.width = `${windPct}%`;
+  const wLabels = [[5,'Calm','Wind reduces drying time'],[15,'Light Breeze','Pleasant conditions'],[30,'Moderate','Some gusts possible'],[120,'Strong','Secure loose items']];
+  const [,ws,wd] = wLabels.find(([max])=>simWind<=max) || wLabels[3];
+  setText('wind-status', ws); setText('wind-desc', wd);
+
+  // Rain
+  setText('rain-val', simRain);
+  setAltRing('rain-ring', simRain);
+  document.getElementById('rain-bar').style.width = `${simRain}%`;
+  const rainLabels = [[20,'No rain expected','Safe to hang clothes'],[50,'Slight chance','Keep an eye on the sky'],[75,'Moderate chance','Bring clothes inside soon'],[100,'High chance','Expect rain']];
+  const [,rs,rd] = rainLabels.find(([max])=>simRain<=max) || rainLabels[3];
+  setText('rain-status', rs); setText('rain-desc', rd);
+}
+</script>
+</body>
+</html>
